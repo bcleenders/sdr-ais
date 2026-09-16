@@ -6,3 +6,6 @@
 
 # Per-host overrides, created by scripts/config.sh users. Not tracked.
 /scripts/local.env
+
+# Local copy of the position log database.
+/positions.db
