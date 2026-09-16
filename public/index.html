@@ -37,7 +37,7 @@
     </style>
 </head>
 <body>
-    <div id="replay-banner">Offline replay — showing last known vessel positions</div>
+    <div id="replay-banner">Offline replay</div>
     <div id="map"></div>
     <div id="status">
         <span class="dot connecting" id="dot"></span>
@@ -155,13 +155,46 @@
                 const resp = await fetch("sample-data.json");
                 if (!resp.ok) throw new Error(resp.status);
                 const data = await resp.json();
+                if (!data.length) throw new Error("empty");
                 offlineMode = true;
-                data.forEach(updateVessel);
                 setStatus("offline", "Offline replay");
                 document.getElementById("replay-banner").style.display = "block";
+                replayData(data);
             } catch (_) {
                 setStatus("disconnected", "No live or sample data");
             }
+        }
+
+        function replayData(data) {
+            const t0 = parseTimestamp(data[0].timestamp);
+            const wallStart = Date.now();
+            let cursor = 0;
+
+            function tick() {
+                const simTime = t0 + (Date.now() - wallStart);
+
+                while (cursor < data.length && parseTimestamp(data[cursor].timestamp) <= simTime) {
+                    updateVessel(data[cursor]);
+                    cursor++;
+                }
+
+                if (cursor < data.length) {
+                    requestAnimationFrame(tick);
+                } else {
+                    for (const key in vessels) {
+                        map.removeLayer(vessels[key]);
+                        delete vessels[key];
+                        delete lastSeen[key];
+                        delete headings[key];
+                        delete prevPos[key];
+                        delete moving[key];
+                    }
+                    vesselCount.textContent = "0 vessels";
+                    replayData(data);
+                }
+            }
+
+            requestAnimationFrame(tick);
         }
 
         function connect() {
