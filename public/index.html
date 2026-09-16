@@ -27,9 +27,17 @@
         #status .dot.connected { background: #2d8a4e; }
         #status .dot.disconnected { background: #cf222e; }
         #status .dot.connecting { background: #bf8700; }
+        #status .dot.offline { background: #8b949e; }
+        #replay-banner {
+            display: none;
+            position: absolute; top: 0; left: 0; right: 0; z-index: 1001;
+            background: #bf8700; color: #fff; text-align: center;
+            padding: 6px 14px; font-size: 13px; font-weight: 500;
+        }
     </style>
 </head>
 <body>
+    <div id="replay-banner">Offline replay — showing last known vessel positions</div>
     <div id="map"></div>
     <div id="status">
         <span class="dot connecting" id="dot"></span>
@@ -84,11 +92,13 @@
             return new Date(ts.replace(" ", "T") + "Z").getTime();
         }
 
+        let offlineMode = false;
+
         function updateVessel(p) {
             if (p.lat == null || p.lon == null) return;
 
             const posTime = parseTimestamp(p.timestamp);
-            if (Date.now() - posTime > STALE_MS) return;
+            if (!offlineMode && Date.now() - posTime > STALE_MS) return;
 
             const key = p.mmsi;
             lastSeen[key] = posTime;
@@ -118,6 +128,7 @@
         }
 
         function pruneStale() {
+            if (offlineMode) return;
             const cutoff = Date.now() - STALE_MS;
             for (const key in lastSeen) {
                 if (lastSeen[key] < cutoff) {
@@ -139,11 +150,29 @@
             connText.textContent = text;
         }
 
+        async function loadSampleData() {
+            try {
+                const resp = await fetch("sample-data.json");
+                if (!resp.ok) throw new Error(resp.status);
+                const data = await resp.json();
+                offlineMode = true;
+                data.forEach(updateVessel);
+                setStatus("offline", "Offline replay");
+                document.getElementById("replay-banner").style.display = "block";
+            } catch (_) {
+                setStatus("disconnected", "No live or sample data");
+            }
+        }
+
         function connect() {
             setStatus("connecting", "Connecting…");
             const ws = new WebSocket(WS_URL);
+            const timeout = setTimeout(() => ws.close(), 3000);
 
-            ws.onopen = () => setStatus("connected", "Connected");
+            ws.onopen = () => {
+                clearTimeout(timeout);
+                setStatus("connected", "Connected");
+            };
 
             ws.onmessage = (e) => {
                 try { updateVessel(JSON.parse(e.data)); }
@@ -151,8 +180,8 @@
             };
 
             ws.onclose = () => {
-                setStatus("disconnected", "Disconnected — retrying…");
-                setTimeout(connect, 3000);
+                clearTimeout(timeout);
+                loadSampleData();
             };
 
             ws.onerror = () => ws.close();
