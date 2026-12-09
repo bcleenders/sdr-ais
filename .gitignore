@@ -7,5 +7,7 @@
 # Per-host overrides, created by scripts/config.sh users. Not tracked.
 /scripts/local.env
 
-# Local copy of the position log database.
+# Local copy of the position log database (and SQLite WAL sidecars).
 /positions.db
+/positions.db-shm
+/positions.db-wal
