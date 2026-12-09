@@ -1,15 +1,16 @@
 //! Host-side plumbing for the sandboxed AIS API.
 //!
-//! Two jobs, run as two separate processes so that neither has the other's
-//! privileges:
+//! Three jobs, run as separate processes so privileges stay isolated:
 //!
 //!   `tap`   — owns the RTL-SDR. Copies raw CU8 I/Q into the guest.
 //!             Write-only: it never reads a byte the guest sends.
 //!   `proxy` — owns no hardware. Bridges loopback TCP (which Tailscale Funnel
-//!             serves) to the guest's vsock HTTP listener.
+//!             serves) to the guest's vsock HTTP listener as opaque bytes.
+//!   `log`   — owns no hardware. Reads bounded NDJSON position lines from the
+//!             guest over vsock and stores them in SQLite.
 //!
-//! Neither parses anything. All interpretation of radio data and of internet
-//! requests happens inside the microVM.
+//! All radio demodulation, AIS decoding, and HTTP parsing happen inside the
+//! microVM.
 
 mod log;
 mod proxy;

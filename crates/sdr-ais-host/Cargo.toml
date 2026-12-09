@@ -3,8 +3,9 @@ name = "sdr-ais-host"
 version.workspace = true
 edition.workspace = true
 
-# Runs on the host, outside the sandbox. Deliberately contains no parsers: the
-# tap copies raw USB bytes to a socket, the proxy copies TCP bytes to a socket.
+# Runs on the host, outside the sandbox. `tap` and `proxy` are pure byte pumps
+# with no parsers; `log` parses bounded NDJSON position records from the guest
+# into a local SQLite database.
 
 [dependencies]
 ais-core.workspace = true

@@ -52,15 +52,16 @@ Shipping raw I/Q instead reduces the host to a byte pump.
      the internet
 ```
 
-Three host processes, all unprivileged:
+Four host processes, all unprivileged:
 
 | Process | Job | Reads from the guest? |
 |---|---|---|
 | `sdr-ais-host tap` | Configures the dongle, copies raw samples to the guest | **No** — write-only |
 | `firecracker` | Runs the microVM | n/a |
 | `sdr-ais-host proxy` | Bridges loopback TCP to the guest's vsock listener | Yes, as opaque bytes |
+| `sdr-ais-host log` | Records decoded positions to SQLite | Yes, bounded NDJSON (`serde_json`) |
 
-Neither host binary contains a parser.
+Neither `tap` nor `proxy` contains a parser; `log` is the only host process that parses guest output, and it caps each line at 4 KiB before deserializing.
 
 ## How the vsock plumbing actually works
 
@@ -210,7 +211,7 @@ A plain `GET /ws` without WebSocket upgrade headers returns 400. That is expecte
 
 What the sandbox does and does not buy you, stated plainly.
 
-**Contained.** A bug in the HTTP layer or the AIS decoder gets an attacker a process inside a VM with no network device, a read-only disk, no shell to exec, and one vsock socket that leads to a write-only byte pump. Escaping requires a Firecracker or KVM vulnerability.
+**Contained.** A bug in the HTTP layer or the AIS decoder gets an attacker a process inside a VM with no network device, a read-only disk, no shell to exec, a write-only I/Q tap, an opaque HTTP proxy, and a position logger that only accepts bounded 4 KiB NDJSON lines into SQLite. Escaping requires a Firecracker/KVM vulnerability or a bug in `serde_json`/SQLite via `sdr-ais-host log`.
 
 **Bounded.** The vessel table evicts least-recently-heard entries past 4096, so a malfunctioning transmitter cannot grow guest memory without limit. Streaming clients are capped at 64, proxy connections at 128, request bodies at 0 bytes, and responses at a 30-second timeout.
 

@@ -1,11 +1,20 @@
 //! Position logger: connects to the guest's vsock log stream and writes to SQLite.
+//!
+//! Unlike `tap` and `proxy`, this subcommand parses JSON sent by the guest.
+//! Lines are capped at `MAX_LINE_BYTES` so a misbehaving or compromised guest
+//! cannot exhaust host memory by withholding newlines.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use rusqlite::Connection;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use ais_core::PositionData;
+
+/// Upper bound on a single NDJSON position line from the guest.
+/// A serialized `PositionData` is ~250 bytes; 4 KiB leaves generous headroom
+/// while preventing unbounded buffering from an untrusted guest.
+const MAX_LINE_BYTES: usize = 4 * 1024;
 
 pub async fn run(uds_path: &str, guest_port: u32, db_path: &str) -> Result<()> {
     let conn = Connection::open(db_path)
@@ -32,13 +41,13 @@ pub async fn run(uds_path: &str, guest_port: u32, db_path: &str) -> Result<()> {
 
     eprintln!("log: database {db_path}");
 
-    let vsock = connect_vsock(uds_path, guest_port).await?;
+    let mut reader = connect_vsock(uds_path, guest_port).await?;
     eprintln!("log: connected to guest vsock port {guest_port}");
 
-    let mut lines = BufReader::new(vsock).lines();
+    let mut line = String::new();
     let mut count: u64 = 0;
 
-    while let Some(line) = lines.next_line().await? {
+    while read_bounded_line(&mut reader, &mut line, MAX_LINE_BYTES).await? > 0 {
         let pos: PositionData = match serde_json::from_str(&line) {
             Ok(p) => p,
             Err(_) => continue,
@@ -62,7 +71,7 @@ pub async fn run(uds_path: &str, guest_port: u32, db_path: &str) -> Result<()> {
         )?;
 
         count += 1;
-        if count % 1000 == 0 {
+        if count.is_multiple_of(1000) {
             eprintln!("log: {count} positions recorded");
         }
     }
@@ -70,7 +79,20 @@ pub async fn run(uds_path: &str, guest_port: u32, db_path: &str) -> Result<()> {
     Ok(())
 }
 
-async fn connect_vsock(uds_path: &str, guest_port: u32) -> Result<UnixStream> {
+async fn read_bounded_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    buf: &mut String,
+    max_bytes: usize,
+) -> Result<usize> {
+    buf.clear();
+    let n = reader.take((max_bytes + 1) as u64).read_line(buf).await?;
+    if n > max_bytes {
+        bail!("line exceeded {max_bytes} bytes");
+    }
+    Ok(n)
+}
+
+async fn connect_vsock(uds_path: &str, guest_port: u32) -> Result<BufReader<UnixStream>> {
     let mut vsock = UnixStream::connect(uds_path)
         .await
         .with_context(|| format!("connecting to {uds_path}"))?;
@@ -82,17 +104,48 @@ async fn connect_vsock(uds_path: &str, guest_port: u32) -> Result<UnixStream> {
 
     let mut reader = BufReader::new(vsock);
     let mut response = String::new();
-    let n = reader
-        .read_line(&mut response)
+    let n = read_bounded_line(&mut reader, &mut response, MAX_LINE_BYTES)
         .await
         .context("reading handshake response")?;
 
     if n == 0 {
-        anyhow::bail!("guest closed the socket: nothing listening on port {guest_port}");
+        bail!("guest closed the socket: nothing listening on port {guest_port}");
     }
     if !response.starts_with("OK ") {
-        anyhow::bail!("unexpected handshake response: {:?}", response.trim());
+        bail!("unexpected handshake response: {:?}", response.trim());
     }
 
-    Ok(reader.into_inner())
+    Ok(reader)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::BufReader;
+
+    #[tokio::test]
+    async fn read_bounded_line_accepts_normal_lines_and_eof() {
+        let mut reader = BufReader::new(&b"{\"mmsi\":1}\n{\"mmsi\":2}\n"[..]);
+        let mut line = String::new();
+
+        assert!(read_bounded_line(&mut reader, &mut line, 64).await.unwrap() > 0);
+        assert_eq!(line, "{\"mmsi\":1}\n");
+
+        assert!(read_bounded_line(&mut reader, &mut line, 64).await.unwrap() > 0);
+        assert_eq!(line, "{\"mmsi\":2}\n");
+
+        assert_eq!(read_bounded_line(&mut reader, &mut line, 64).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn read_bounded_line_rejects_oversized_line() {
+        let payload = vec![b'a'; 128];
+        let mut reader = BufReader::new(payload.as_slice());
+        let mut line = String::new();
+
+        let err = read_bounded_line(&mut reader, &mut line, 64)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("exceeded 64 bytes"));
+    }
 }
