@@ -78,14 +78,36 @@
         }
 
         function formatPopup(p) {
-            let html = `<b>MMSI ${p.mmsi}</b>`;
-            if (p.ship_name) html += `<br>${p.ship_name}`;
-            if (p.lat != null) html += `<br>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
-            if (p.speed_kn != null) html += `<br>${p.speed_kn.toFixed(1)} kn`;
-            if (p.course_deg != null) html += ` / ${p.course_deg.toFixed(0)}&deg;`;
-            if (p.nav_status) html += `<br>${p.nav_status}`;
-            html += `<br><span style="color:#666;font-size:11px">${p.timestamp} UTC</span>`;
-            return html;
+            const el = document.createElement("div");
+
+            const title = document.createElement("b");
+            title.textContent = `MMSI ${p.mmsi}`;
+            el.appendChild(title);
+
+            const appendLine = (text) => {
+                el.appendChild(document.createElement("br"));
+                el.appendChild(document.createTextNode(text));
+            };
+
+            if (p.ship_name) appendLine(p.ship_name);
+            if (p.lat != null) appendLine(`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`);
+            if (p.speed_kn != null) {
+                let speed = `${p.speed_kn.toFixed(1)} kn`;
+                if (p.course_deg != null) speed += ` / ${p.course_deg.toFixed(0)}°`;
+                appendLine(speed);
+            } else if (p.course_deg != null) {
+                appendLine(`/ ${p.course_deg.toFixed(0)}°`);
+            }
+            if (p.nav_status) appendLine(p.nav_status);
+
+            el.appendChild(document.createElement("br"));
+            const ts = document.createElement("span");
+            ts.style.color = "#666";
+            ts.style.fontSize = "11px";
+            ts.textContent = `${p.timestamp} UTC`;
+            el.appendChild(ts);
+
+            return el;
         }
 
         function parseTimestamp(ts) {
