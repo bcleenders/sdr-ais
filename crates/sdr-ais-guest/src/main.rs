@@ -39,7 +39,7 @@ fn main() {
     boot::mount_proc();
 
     let allowed_origins = boot::kernel_param("sdr.origin")
-        .unwrap_or_else(|| "https://amsterdam-vessel-map--bcleenders.replit.app".to_string());
+        .unwrap_or_else(|| "https://sdr-ais.cxcc.nl".to_string());
     let iq_port = boot::kernel_param("sdr.iq_port")
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_IQ_PORT);

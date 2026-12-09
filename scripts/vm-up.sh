@@ -20,6 +20,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
 # --- Preflight ---------------------------------------------------------------
 command -v firecracker >/dev/null || die "firecracker not found in PATH"
+command -v jq >/dev/null || die "jq not found in PATH"
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "no read/write access to /dev/kvm (are you in the kvm group?)"
 [[ -f "$KERNEL" ]] || die "kernel missing: $KERNEL — run scripts/build.sh"
 [[ -f "$ROOTFS" ]] || die "rootfs missing: $ROOTFS — run scripts/build.sh"
@@ -37,6 +38,10 @@ if rtlsdr_present; then
     log "RTL-SDR detected"
 else
     warn "no RTL-SDR (0bda:2838) found on USB — the API will serve an empty vessel list"
+fi
+
+if [[ "$ALLOWED_ORIGINS" =~ [[:space:]] ]]; then
+    die "ALLOWED_ORIGINS must not contain whitespace: $ALLOWED_ORIGINS"
 fi
 
 if [[ ",$ALLOWED_ORIGINS," == *",*,"* ]]; then
@@ -88,31 +93,38 @@ done
 # root= and ro are deliberately NOT in boot_args: Firecracker appends them
 # itself based on is_root_device / is_read_only, and would duplicate them.
 CONFIG_JSON="$RUN_DIR/vm-config.json"
-cat > "$CONFIG_JSON" <<EOF
-{
-  "boot-source": {
-    "kernel_image_path": "$KERNEL",
-    "boot_args": "console=ttyS0 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd init=/init sdr.origin=$ALLOWED_ORIGINS sdr.iq_port=$IQ_PORT sdr.http_port=$GUEST_HTTP_PORT sdr.log_port=$LOG_PORT${EXCLUDE_MMSI:+ sdr.exclude_mmsi=$EXCLUDE_MMSI}"
-  },
-  "drives": [
-    {
-      "drive_id": "rootfs",
-      "path_on_host": "$ROOTFS",
-      "is_root_device": true,
-      "is_read_only": true
-    }
-  ],
-  "machine-config": {
-    "vcpu_count": $VCPUS,
-    "mem_size_mib": $MEM_MIB,
-    "smt": false
-  },
-  "vsock": {
-    "guest_cid": $GUEST_CID,
-    "uds_path": "$VSOCK_UDS"
-  }
-}
-EOF
+BOOT_ARGS="console=ttyS0 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd init=/init sdr.origin=$ALLOWED_ORIGINS sdr.iq_port=$IQ_PORT sdr.http_port=$GUEST_HTTP_PORT sdr.log_port=$LOG_PORT${EXCLUDE_MMSI:+ sdr.exclude_mmsi=$EXCLUDE_MMSI}"
+jq -n \
+    --arg kernel "$KERNEL" \
+    --arg boot_args "$BOOT_ARGS" \
+    --arg rootfs "$ROOTFS" \
+    --argjson vcpus "$VCPUS" \
+    --argjson mem_mib "$MEM_MIB" \
+    --argjson guest_cid "$GUEST_CID" \
+    --arg uds_path "$VSOCK_UDS" \
+    '{
+      "boot-source": {
+        "kernel_image_path": $kernel,
+        "boot_args": $boot_args
+      },
+      "drives": [
+        {
+          "drive_id": "rootfs",
+          "path_on_host": $rootfs,
+          "is_root_device": true,
+          "is_read_only": true
+        }
+      ],
+      "machine-config": {
+        "vcpu_count": $vcpus,
+        "mem_size_mib": $mem_mib,
+        "smt": false
+      },
+      "vsock": {
+        "guest_cid": $guest_cid,
+        "uds_path": $uds_path
+      }
+    }' > "$CONFIG_JSON"
 chmod 600 "$CONFIG_JSON"
 
 log "Booting microVM (${VCPUS} vCPU, ${MEM_MIB} MiB, no network device)"

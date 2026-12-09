@@ -12,6 +12,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
 command -v tailscale >/dev/null || die "tailscale not found in PATH"
+command -v jq >/dev/null || die "jq not found in PATH"
 
 # Refuse to advertise a port that nothing is serving — that would publish a
 # hostname that only returns errors.
@@ -19,7 +20,7 @@ if ! curl -fsS --max-time 2 "http://127.0.0.1:$LOCAL_HTTP_PORT/healthz" >/dev/nu
     die "nothing healthy on 127.0.0.1:$LOCAL_HTTP_PORT — run ./scripts/vm-up.sh first"
 fi
 
-NODE_DNS="$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)".*/\1/p' | head -1)"
+NODE_DNS="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty')"
 NODE_DNS="${NODE_DNS%.}"
 [[ -n "$NODE_DNS" ]] || die "could not determine this node's MagicDNS name (is tailscaled up?)"
 
@@ -56,7 +57,7 @@ In the Tailscale admin console:
 
       \"nodeAttrs\": [
         { \"target\": [\"$(tailscale status --json 2>/dev/null \
-            | sed -n 's/.*\"LoginName\": *\"\([^\"]*\)\".*/\1/p' | head -1)\"],
+            | jq -r '.User[(.Self.UserID | tostring)].LoginName // empty')\"],
           \"attr\": [\"funnel\"] }
       ]"
     fi

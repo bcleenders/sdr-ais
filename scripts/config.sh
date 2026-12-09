@@ -59,7 +59,7 @@ HOST_BIN="$REPO_ROOT/target/release/sdr-ais-host"
 # --- Public exposure ---------------------------------------------------------
 # The only browser origin allowed to read the API. Passed to the guest on the
 # kernel command line, so changing it needs only a VM restart, not a rebuild.
-ALLOWED_ORIGIN="${SDR_AIS_ALLOWED_ORIGIN:-https://amsterdam-vessel-map--bcleenders.replit.app}"
+ALLOWED_ORIGIN="${SDR_AIS_ALLOWED_ORIGIN:-https://sdr-ais.cxcc.nl}"
 
 # Additional browser origins permitted to read the stream, comma-separated.
 # Empty in production. To run the bundled map locally against the live API:
