@@ -61,25 +61,7 @@ HOST_BIN="$REPO_ROOT/target/release/sdr-ais-host"
 # kernel command line, so changing it needs only a VM restart, not a rebuild.
 ALLOWED_ORIGIN="${SDR_AIS_ALLOWED_ORIGIN:-https://sdr-ais.cxcc.nl}"
 
-# Additional browser origins permitted to read the stream, comma-separated.
-# Empty in production. To run the bundled map locally against the live API:
-#
-#     SDR_AIS_EXTRA_ORIGINS=http://localhost:8000 ./scripts/vm-up.sh
-#     ./scripts/serve-ui.sh
-#
-# Widening this is low risk — the Origin check only stops *other websites*
-# reading the feed in a browser, any non-browser client can send whatever
-# Origin it likes, and the data is public vessel positions. It is opt-in so
-# that production does not quietly carry a development origin.
-# Set to "*" to turn origin checking off entirely while developing:
-#     SDR_AIS_EXTRA_ORIGINS='*' ./scripts/vm-up.sh
-# vm-up.sh and status.sh both flag this loudly, because on a funnelled host it
-# lets any website read the stream from a visitor's browser.
-EXTRA_ORIGINS="${SDR_AIS_EXTRA_ORIGINS:-}"
-ALLOWED_ORIGINS="$ALLOWED_ORIGIN${EXTRA_ORIGINS:+,$EXTRA_ORIGINS}"
-
-# Port serve-ui.sh listens on. Must match an entry in EXTRA_ORIGINS, or the
-# guest will refuse the upgrade with a 403.
+# Port serve-ui.sh listens on.
 UI_PORT="${SDR_AIS_UI_PORT:-8000}"
 
 # Funnel can only listen on 443, 8443 or 10000.

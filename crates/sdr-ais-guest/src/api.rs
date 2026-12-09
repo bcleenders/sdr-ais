@@ -36,34 +36,17 @@ pub struct AppState {
     tx: broadcast::Sender<String>,
     vessels: Arc<Mutex<VesselTable>>,
     ws_clients: Arc<AtomicUsize>,
-    allowed_origins: Arc<Vec<String>>,
-    /// Set when the allowlist is literally `*`. Development escape hatch: any
-    /// origin may read the stream. See `SDR_AIS_EXTRA_ORIGINS` in config.sh.
-    allow_any_origin: bool,
+    allowed_origin: Arc<str>,
 }
 
 impl AppState {
-    /// `allowed_origins` is a comma-separated list, as it arrives on the
-    /// kernel command line. Production carries only the frontend origin;
-    /// vm-up.sh can append a localhost origin for local development.
-    pub fn new(allowed_origins: String) -> (Self, broadcast::Sender<String>) {
+    pub fn new(allowed_origin: String) -> (Self, broadcast::Sender<String>) {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
-        let origins: Vec<String> = allowed_origins
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let allow_any_origin = origins.iter().any(|o| o == "*");
-        if allow_any_origin {
-            eprintln!("guest: WARNING origin checking disabled, any site may read the stream");
-        }
         let state = Self {
             tx: tx.clone(),
             vessels: Arc::new(Mutex::new(VesselTable::new())),
             ws_clients: Arc::new(AtomicUsize::new(0)),
-            allowed_origins: Arc::new(origins),
-            allow_any_origin,
+            allowed_origin: Arc::from(allowed_origin.trim()),
         };
         (state, tx)
     }
@@ -81,22 +64,13 @@ impl AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    let allowed = state.allowed_origins.clone();
-
     // Only the map frontend may read this from a browser. Note this is a
     // browser-side control, not authentication: it stops other origins from
     // embedding the feed, but any non-browser client can send whatever Origin
     // it likes. The data is public vessel positions, so that is acceptable.
-    let origin_rule = if state.allow_any_origin {
-        AllowOrigin::any()
-    } else {
-        AllowOrigin::list(
-            allowed
-                .iter()
-                .filter_map(|o| HeaderValue::from_str(o).ok())
-                .collect::<Vec<_>>(),
-        )
-    };
+    let origin_rule = HeaderValue::from_str(&state.allowed_origin)
+        .map(AllowOrigin::exact)
+        .unwrap_or_else(|_| AllowOrigin::list(Vec::<HeaderValue>::new()));
     let cors = CorsLayer::new()
         .allow_origin(origin_rule)
         .allow_methods([Method::GET])
@@ -158,8 +132,7 @@ async fn ws_handler(
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
 
     match origin {
-        _ if state.allow_any_origin => {}
-        Some(o) if state.allowed_origins.iter().any(|a| a == o) => {}
+        Some(o) if o == state.allowed_origin.as_ref() => {}
         // Absent Origin means a non-browser client. Allowed: the feed is public
         // and this keeps `websocat`/curl debugging workable.
         None => {}

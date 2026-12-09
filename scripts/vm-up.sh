@@ -40,13 +40,8 @@ else
     warn "no RTL-SDR (0bda:2838) found on USB — the API will serve an empty vessel list"
 fi
 
-if [[ "$ALLOWED_ORIGINS" =~ [[:space:]] ]]; then
-    die "ALLOWED_ORIGINS must not contain whitespace: $ALLOWED_ORIGINS"
-fi
-
-if [[ ",$ALLOWED_ORIGINS," == *",*,"* ]]; then
-    warn "ORIGIN CHECKING DISABLED — any website can read this stream in a browser"
-    warn "this is a development setting; restart without SDR_AIS_EXTRA_ORIGINS to restore it"
+if [[ "$ALLOWED_ORIGIN" =~ [[:space:]] ]]; then
+    die "ALLOWED_ORIGIN must not contain whitespace: $ALLOWED_ORIGIN"
 fi
 
 if pid_alive "$FC_PID_FILE"; then
@@ -93,7 +88,7 @@ done
 # root= and ro are deliberately NOT in boot_args: Firecracker appends them
 # itself based on is_root_device / is_read_only, and would duplicate them.
 CONFIG_JSON="$RUN_DIR/vm-config.json"
-BOOT_ARGS="console=ttyS0 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd init=/init sdr.origin=$ALLOWED_ORIGINS sdr.iq_port=$IQ_PORT sdr.http_port=$GUEST_HTTP_PORT sdr.log_port=$LOG_PORT${EXCLUDE_MMSI:+ sdr.exclude_mmsi=$EXCLUDE_MMSI}"
+BOOT_ARGS="console=ttyS0 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd init=/init sdr.origin=$ALLOWED_ORIGIN sdr.iq_port=$IQ_PORT sdr.http_port=$GUEST_HTTP_PORT sdr.log_port=$LOG_PORT${EXCLUDE_MMSI:+ sdr.exclude_mmsi=$EXCLUDE_MMSI}"
 jq -n \
     --arg kernel "$KERNEL" \
     --arg boot_args "$BOOT_ARGS" \
@@ -183,7 +178,7 @@ cat <<EOF
     /v1/vessels      current vessel table (JSON)
     /ws              live position stream (WebSocket)
 
-  allowed origins $ALLOWED_ORIGINS
+  allowed origin $ALLOWED_ORIGIN
   position log   $DB_PATH
   logs           $RUN_DIR/{firecracker,tap,proxy,logger}.log
 
