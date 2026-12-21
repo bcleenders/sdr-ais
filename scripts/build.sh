@@ -42,8 +42,9 @@ mkdir -p "$VM_DIR"
 
 if [[ ! -f "$KERNEL" ]]; then
     # Reuse a kernel from a previous Firecracker experiment if one is around.
+    # That one is x86_64 only, so do not offer it on other hosts.
     FALLBACK="$HOME/src/firecracker-getting-started/vmlinux-6.1.174"
-    if [[ -f "$FALLBACK" ]]; then
+    if [[ -f "$FALLBACK" && "$(uname -m)" == "x86_64" ]]; then
         log "Copying kernel from $FALLBACK"
         cp "$FALLBACK" "$KERNEL"
     else
@@ -51,7 +52,7 @@ if [[ ! -f "$KERNEL" ]]; then
 
 Fetch an uncompressed Firecracker guest kernel, for example:
   curl -fSLo '$KERNEL' \\
-    https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.10/x86_64/vmlinux-6.1.102
+    https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.10/$(uname -m)/vmlinux-6.1.102
 
 It must have CONFIG_VIRTIO_VSOCKETS and CONFIG_EXT4_FS built in."
     fi

@@ -52,7 +52,9 @@ VM_DIR="$REPO_ROOT/vm"
 KERNEL="${SDR_AIS_KERNEL:-$VM_DIR/vmlinux}"
 ROOTFS="${SDR_AIS_ROOTFS:-$VM_DIR/rootfs.ext4}"
 
-GUEST_TARGET="x86_64-unknown-linux-musl"
+# Matches the Rust musl target and the Firecracker CI kernel bucket layout
+# (x86_64 / aarch64) on every Linux host we care about.
+GUEST_TARGET="$(uname -m)-unknown-linux-musl"
 GUEST_BIN="$REPO_ROOT/target/$GUEST_TARGET/release/sdr-ais-guest"
 HOST_BIN="$REPO_ROOT/target/release/sdr-ais-host"
 
