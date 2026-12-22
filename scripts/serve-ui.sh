@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# Serve the Leaflet map locally, pointed at the live API on alnitak.
+# Serve the Leaflet map locally, pointed at the live API on azha.
 #
-# The page hardcodes wss://alnitak.tail36e7a.ts.net/ws, so this needs no
+# The page hardcodes wss://azha.tail36e7a.ts.net/ws, so this needs no
 # arguments — but the guest must be allowing this origin:
 #
-#     SDR_AIS_ALLOWED_ORIGIN=http://localhost:8000 ./scripts/vm-up.sh   (on alnitak)
+#     SDR_AIS_ALLOWED_ORIGIN=http://localhost:8000 ./scripts/vm-up.sh   (on azha)
 #     ./scripts/serve-ui.sh                                             (anywhere)
 #
 # Without that the WebSocket upgrade is refused with a 403 and the map stays
@@ -30,7 +30,7 @@ log "Serving the map on http://localhost:$UI_PORT"
 printf '    page talks to : %s\n' "${api_url:-unknown}"
 printf '    origin sent   : http://localhost:%s\n' "$UI_PORT"
 printf '\n    If the map stays empty, the guest is not allowing that origin.\n'
-printf '    Restart the VM on alnitak with:\n'
+printf '    Restart the VM on azha with:\n'
 printf '      SDR_AIS_ALLOWED_ORIGIN=http://localhost:%s ./scripts/vm-up.sh\n\n' "$UI_PORT"
 
 cd "$STAGE"

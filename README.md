@@ -138,7 +138,7 @@ Kept separate from `vm-up.sh` because going public should be a deliberate act.
 
 ## Public exposure (Tailscale Funnel)
 
-The frontend connects to `wss://alnitak.tail36e7a.ts.net/ws`.
+The frontend connects to `wss://azha.tail36e7a.ts.net/ws`.
 Funnel only serves `*.ts.net` names (on ports 443, 8443, or 10000) with a Tailscale-provisioned Let's Encrypt certificate, so a custom-domain `CNAME` fails TLS verification.
 If a custom domain or rate limiting is needed later, proxy through Cloudflare with SSL mode *Full*.
 
@@ -168,7 +168,7 @@ Funnel mounts only `/ws`; every other path 404s at Tailscale and never reaches t
 
 ```bash
 # public
-websocat wss://alnitak.tail36e7a.ts.net/ws
+websocat wss://azha.tail36e7a.ts.net/ws
 
 # loopback only, on the host
 curl -s http://127.0.0.1:8080/v1/vessels | jq length

@@ -5,7 +5,7 @@ edition.workspace = true
 
 # Local development tool: talks to the dongle directly and serves the Leaflet
 # map. This is the unsandboxed, laptop-side workflow. The public deployment on
-# alnitak uses sdr-ais-host + sdr-ais-guest instead.
+# azha uses sdr-ais-host + sdr-ais-guest instead.
 
 [dependencies]
 ais-core.workspace = true

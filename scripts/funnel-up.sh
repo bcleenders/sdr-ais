@@ -71,12 +71,12 @@ cat <<EOF
   public   wss://$NODE_DNS/ws     <- the only thing exposed
 
   Everything else 404s at the Tailscale layer and never reaches the VM.
-  These stay reachable on alnitak's loopback only, for debugging:
+  These stay reachable on azha's loopback only, for debugging:
     curl http://127.0.0.1:$LOCAL_HTTP_PORT/healthz
     curl http://127.0.0.1:$LOCAL_HTTP_PORT/v1/vessels
 
   Point the frontend at that hostname. See README.md for why
-  sdr-ais.alnitak.cxcc.nl cannot be served directly by Funnel.
+  sdr-ais.azha.cxcc.nl cannot be served directly by Funnel.
 
   withdraw     ./scripts/funnel-down.sh
 EOF
