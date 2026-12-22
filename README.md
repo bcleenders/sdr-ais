@@ -136,6 +136,34 @@ The guest kernel is any uncompressed Firecracker `vmlinux` with `CONFIG_VIRTIO_V
 
 Kept separate from `vm-up.sh` because going public should be a deliberate act.
 
+### 5. Start on boot (optional)
+
+Everything here runs unprivileged, so the boot trigger is a systemd **user** unit — linger (enabled by `setup-host.sh`) starts the user manager at boot without a login session.
+`scripts/auto-up.sh` then starts the microVM and brings up the Funnel, but only when the dongle is attached; with no RTL-SDR it withdraws the Funnel and leaves the stack down.
+
+To install the unit for your user, run from the repo root:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/sdr-ais.service <<EOF
+[Unit]
+Description=sdr-ais boot bring-up (stack + Funnel, only with the dongle)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$PWD/scripts/auto-up.sh
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable sdr-ais.service
+```
+
+The unit is only the trigger: `vm-up.sh` / `vm-down.sh` still manage the four processes by PID file, so manual control works exactly as before.
+After a reboot, `systemctl --user status sdr-ais` shows whether the stack came up, and `journalctl --user -u sdr-ais` has the boot log.
+
 ## Public exposure (Tailscale Funnel)
 
 The frontend connects to `wss://azha.tail36e7a.ts.net/ws`.
