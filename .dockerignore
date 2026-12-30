@@ -1,0 +1,9 @@
+.git
+target
+vm
+public
+scripts
+deploy
+positions.db
+*.db
+.claude

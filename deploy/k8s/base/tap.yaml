@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sdr-ais-tap
+  namespace: sdr-ais
+  labels:
+    app: sdr-ais-tap
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sdr-ais-tap
+  template:
+    metadata:
+      labels:
+        app: sdr-ais-tap
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: tap
+          image: azha.tail36e7a.ts.net:5000/sdr-ais-host:c567bef@sha256:b797e569b8e9c38609be083d32bc941f87aebd70ce3e9524cc0c1df2fe530c66
+          args:
+            - tap
+            - --tcp-listen
+            - 0.0.0.0:5000
+            - --exit-on-usb-error
+          ports:
+            - name: iq
+              containerPort: 5000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 16Mi
+              usb/rtlsdr: "1"
+            limits:
+              memory: 64Mi
+              usb/rtlsdr: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sdr-ais-tap
+  namespace: sdr-ais
+spec:
+  clusterIP: None
+  selector:
+    app: sdr-ais-tap
+  ports:
+    - name: iq
+      port: 5000
+      targetPort: iq
