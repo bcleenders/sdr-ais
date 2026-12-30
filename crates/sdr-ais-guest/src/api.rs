@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ais_core::{PositionData, VesselTable};
+use ais_core::{PositionData, VesselTable, render_metrics};
 use axum::Router;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -79,6 +79,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/vessels", get(vessels_handler))
+        .route("/metrics", get(metrics_handler))
         .route("/ws", get(ws_handler))
         .layer(cors)
         // No endpoint reads a body; reject anything that arrives with one.
@@ -120,6 +121,24 @@ async fn vessels_handler(State(state): State<AppState>) -> Response {
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     axum::Json(snapshot).into_response()
+}
+
+/// Prometheus exposition of the vessel table, scraped by the cluster's
+/// VictoriaMetrics every 30 s. Like `/v1/vessels` it stays cluster-only: the
+/// Funnel-mounted Ingress routes `/ws` alone.
+async fn metrics_handler(State(state): State<AppState>) -> Response {
+    let body = match state.vessels.lock() {
+        Ok(table) => render_metrics(&table),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    (
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+        )],
+        body,
+    )
+        .into_response()
 }
 
 /// WebSocket upgrades bypass CORS entirely — browsers do not preflight them —

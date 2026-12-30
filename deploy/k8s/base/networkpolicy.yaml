@@ -55,6 +55,17 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
+    # VictoriaMetrics scrapes /metrics
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: victoriametrics
+      ports:
+        - protocol: TCP
+          port: 8000
   egress:
     # CoreDNS resolution
     - to:

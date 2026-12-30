@@ -5,6 +5,7 @@
 //! stack) as well as into the local development CLI.
 
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 
 use chrono::{DateTime, Utc};
 use rs162::decode::ais::Message;
@@ -280,11 +281,188 @@ impl VesselTable {
         self.vessels.values().map(|(p, _)| p.clone()).collect()
     }
 
+    /// Every tracked vessel's most recent position, in no particular order.
+    pub fn iter(&self) -> impl Iterator<Item = &PositionData> {
+        self.vessels.values().map(|(p, _)| p)
+    }
+
+    /// The `n` most recently heard vessels, most recent first. Metrics export
+    /// uses this to cap the number of per-vessel series in one scrape.
+    pub fn most_recent(&self, n: usize) -> Vec<PositionData> {
+        let mut recent: Vec<_> = self.vessels.values().collect();
+        recent.sort_by_key(|(_, seq)| std::cmp::Reverse(*seq));
+        recent
+            .into_iter()
+            .take(n)
+            .map(|(pos, _)| pos.clone())
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.vessels.len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.vessels.is_empty()
+    }
+}
+
+/// Reported speed in knots, if the vessel actually reported one. AIS encodes
+/// "not available" as 102.2 knots, which is not a real speed.
+fn usable_speed(pos: &PositionData) -> Option<f32> {
+    pos.speed_kn.filter(|&s| s < 102.0)
+}
+
+/// Coarse activity bucket used as the `status` label of the
+/// `sdr_ais_tracked_vessels` metric. The strings match the `Debug` formatting
+/// of `rs162`'s `NavigationStatus` variants that `PositionData::nav_status`
+/// carries.
+pub fn activity_bucket(pos: &PositionData) -> &'static str {
+    match pos.nav_status.as_deref() {
+        Some("Moored") | Some("AtAnchor") => "moored",
+        Some("UnderWayUsingEngine")
+        | Some("UnderWaySailing")
+        | Some("PowerDrivenVesselTowingAstern")
+        | Some("PowerDrivenVesselPushingAhead") => "moving",
+        // Aground, fishing, restricted manoeuvrability, ... are neither.
+        Some(_) => "other",
+        // Class B position reports carry no navigation status, so fall back
+        // to the reported speed.
+        None => match usable_speed(pos) {
+            Some(s) if s >= 0.5 => "moving",
+            Some(_) => "moored",
+            None => "other",
+        },
+    }
+}
+
+/// Upper bound on per-vessel speed series emitted in one scrape. Amsterdam
+/// sees a few hundred live vessels; the cap keeps a pathological table
+/// (thousands of stale or hostile MMSIs) from exploding scrape cardinality.
+pub const METRICS_SPEED_SERIES_CAP: usize = 512;
+
+/// Render the vessel table in Prometheus text exposition format, for the
+/// cluster's VictoriaMetrics to scrape. Values are gauges computed from the
+/// table at scrape time.
+pub fn render_metrics(table: &VesselTable) -> String {
+    let mut moored = 0;
+    let mut moving = 0;
+    let mut other = 0;
+    for pos in table.iter() {
+        match activity_bucket(pos) {
+            "moored" => moored += 1,
+            "moving" => moving += 1,
+            _ => other += 1,
+        }
+    }
+
+    let mut out = format!(
+        "# HELP sdr_ais_tracked_vessels Vessels currently tracked, bucketed by coarse activity.\n\
+         # TYPE sdr_ais_tracked_vessels gauge\n\
+         sdr_ais_tracked_vessels{{status=\"moored\"}} {moored}\n\
+         sdr_ais_tracked_vessels{{status=\"moving\"}} {moving}\n\
+         sdr_ais_tracked_vessels{{status=\"other\"}} {other}\n\
+         \n\
+         # HELP sdr_ais_vessel_speed_knots Most recently reported speed per vessel; \
+         only the {METRICS_SPEED_SERIES_CAP} most recently heard vessels are exported.\n\
+         # TYPE sdr_ais_vessel_speed_knots gauge\n"
+    );
+
+    for pos in table.most_recent(METRICS_SPEED_SERIES_CAP) {
+        if let Some(speed) = usable_speed(&pos) {
+            let _ = writeln!(
+                out,
+                "sdr_ais_vessel_speed_knots{{mmsi=\"{}\"}} {speed}",
+                pos.mmsi
+            );
+        }
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn position(mmsi: u32, speed_kn: Option<f32>, nav_status: Option<&str>) -> PositionData {
+        PositionData {
+            timestamp: "2026-12-30 12:00:00".to_string(),
+            channel: 'A',
+            mmsi,
+            lat: Some(52.4),
+            lon: Some(4.8),
+            speed_kn,
+            course_deg: None,
+            heading: None,
+            nav_status: nav_status.map(str::to_string),
+            ship_name: None,
+            signal_level: 0.0,
+        }
+    }
+
+    #[test]
+    fn activity_bucket_uses_nav_status_then_speed() {
+        assert_eq!(
+            activity_bucket(&position(1, Some(0.0), Some("Moored"))),
+            "moored"
+        );
+        assert_eq!(
+            activity_bucket(&position(2, Some(0.0), Some("AtAnchor"))),
+            "moored"
+        );
+        assert_eq!(
+            activity_bucket(&position(3, Some(12.0), Some("UnderWayUsingEngine"))),
+            "moving"
+        );
+        assert_eq!(
+            activity_bucket(&position(4, None, Some("Aground"))),
+            "other"
+        );
+        // Class B: no nav status, so classify by speed.
+        assert_eq!(activity_bucket(&position(5, Some(0.0), None)), "moored");
+        assert_eq!(activity_bucket(&position(6, Some(8.2), None)), "moving");
+        // 102.2 knots is the AIS "not available" sentinel, not a moving vessel.
+        assert_eq!(activity_bucket(&position(7, Some(102.2), None)), "other");
+        assert_eq!(activity_bucket(&position(8, None, None)), "other");
+    }
+
+    #[test]
+    fn render_metrics_counts_and_speeds() {
+        let mut table = VesselTable::new();
+        table.insert(position(1, Some(0.0), Some("Moored")));
+        table.insert(position(2, Some(8.2), Some("UnderWayUsingEngine")));
+        table.insert(position(3, None, Some("Aground")));
+
+        let out = render_metrics(&table);
+        assert!(out.contains("sdr_ais_tracked_vessels{status=\"moored\"} 1"));
+        assert!(out.contains("sdr_ais_tracked_vessels{status=\"moving\"} 1"));
+        assert!(out.contains("sdr_ais_tracked_vessels{status=\"other\"} 1"));
+        assert!(out.contains("sdr_ais_vessel_speed_knots{mmsi=\"2\"} 8.2"));
+        // Vessels without a usable speed get no speed series.
+        assert!(!out.contains("mmsi=\"3\""));
+    }
+
+    #[test]
+    fn render_metrics_caps_speed_series_at_most_recent() {
+        let mut table = VesselTable::new();
+        for mmsi in 0..(METRICS_SPEED_SERIES_CAP as u32 + 10) {
+            table.insert(position(mmsi, Some(1.0), None));
+        }
+
+        let out = render_metrics(&table);
+        let speed_lines = out
+            .lines()
+            .filter(|l| l.starts_with("sdr_ais_vessel_speed_knots{"))
+            .count();
+        assert_eq!(speed_lines, METRICS_SPEED_SERIES_CAP);
+        // The oldest vessels fall off the end; the most recent survive.
+        assert!(!out.contains("mmsi=\"0\""));
+        assert!(out.contains(&format!("mmsi=\"{}\"", METRICS_SPEED_SERIES_CAP as u32 + 9)));
+        // The count gauge still covers the whole table.
+        assert!(out.contains(&format!(
+            "sdr_ais_tracked_vessels{{status=\"moving\"}} {}",
+            METRICS_SPEED_SERIES_CAP + 10
+        )));
     }
 }

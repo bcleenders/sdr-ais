@@ -192,6 +192,7 @@ Funnel mounts only `/ws`; every other path 404s at Tailscale and never reaches t
 |---|---|---|
 | `GET /ws` | **yes** | WebSocket; replays the current vessel table on connect, then streams decoded positions |
 | `GET /v1/vessels` | no (loopback only) | JSON array, most recent position per vessel |
+| `GET /metrics` | no | Prometheus exposition: tracked-vessel counts by activity (moored/moving/other) and per-vessel speed, capped at the 512 most recently heard vessels |
 | `GET /healthz` | no (loopback only) | `ok` |
 
 ```bash
@@ -211,6 +212,7 @@ Escaping requires a Firecracker/KVM vulnerability or a bug in `serde_json`/SQLit
 
 **Bounded.** The vessel table evicts least-recently-heard entries past 4096.
 Streaming clients are capped at 64, proxy connections at 128, request bodies at 0 bytes, and responses at a 30-second timeout.
+`/metrics` exports at most 512 per-vessel speed series per scrape, so a table full of stale or hostile MMSIs cannot explode the scraper's cardinality.
 
 **Origin checking is not authentication.** `/v1/vessels` sets CORS and `/ws` checks `Origin` manually to stop other websites from embedding the feed in a user's browser.
 Requests without an `Origin` header are allowed so `websocat`/`curl` work; this is public vessel data.
