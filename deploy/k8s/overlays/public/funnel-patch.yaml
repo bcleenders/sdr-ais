@@ -1,0 +1,7 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sdr-ais
+  namespace: sdr-ais
+  annotations:
+    tailscale.com/funnel: "true"
