@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sdr-ais
+  namespace: sdr-ais
+  # Tailnet-only by default (https://sdr-ais.<tailnet>.ts.net/ws).
+  # Add `tailscale.com/funnel: "true"` in a public overlay when ready to expose
+  # /ws to the internet. Only /ws is routed; /healthz and /v1/vessels stay
+  # cluster-only.
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - sdr-ais
+  rules:
+    - http:
+        paths:
+          - path: /ws
+            pathType: Exact
+            backend:
+              service:
+                name: sdr-ais-decoder
+                port:
+                  number: 8000

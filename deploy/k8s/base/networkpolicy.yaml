@@ -8,3 +8,72 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-tap
+  namespace: sdr-ais
+spec:
+  podSelector:
+    matchLabels:
+      app: sdr-ais-tap
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: sdr-ais-decoder
+      ports:
+        - protocol: TCP
+          port: 5000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-decoder
+  namespace: sdr-ais
+spec:
+  podSelector:
+    matchLabels:
+      app: sdr-ais-decoder
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Only the Tailscale proxy pod created for the sdr-ais Ingress
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource: sdr-ais
+              tailscale.com/parent-resource-ns: sdr-ais
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    # CoreDNS resolution
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Pull raw CU8 I/Q from tap
+    - to:
+        - podSelector:
+            matchLabels:
+              app: sdr-ais-tap
+      ports:
+        - protocol: TCP
+          port: 5000

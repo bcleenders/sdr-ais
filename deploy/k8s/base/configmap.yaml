@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sdr-ais-config
+  namespace: sdr-ais
+data:
+  SDR_TRANSPORT: "tcp"
+  SDR_IQ_ADDR: "sdr-ais-tap.sdr-ais.svc.cluster.local:5000"
+  SDR_HTTP_PORT: "8000"
+  SDR_ORIGIN: "https://sdr-ais.cxcc.nl"
+  SDR_EXCLUDE_MMSI: ""

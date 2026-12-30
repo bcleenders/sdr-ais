@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sdr-ais-decoder
+  namespace: sdr-ais
+  labels:
+    app: sdr-ais-decoder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sdr-ais-decoder
+  template:
+    metadata:
+      labels:
+        app: sdr-ais-decoder
+    spec:
+      runtimeClassName: kata-fc
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: decoder
+          image: azha.tail36e7a.ts.net:5000/sdr-ais-guest:c567bef@sha256:566bdc327e816c1a923708f653dde0c4bed52858b347a4ac10432e4c20d1870c
+          envFrom:
+            - configMapRef:
+                name: sdr-ais-config
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 200m
+              memory: 64Mi
+            limits:
+              cpu: "2"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sdr-ais-decoder
+  namespace: sdr-ais
+spec:
+  selector:
+    app: sdr-ais-decoder
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
