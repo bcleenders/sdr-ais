@@ -27,15 +27,19 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Stream raw I/Q from the RTL-SDR into the guest over vsock.
+    /// Stream raw I/Q from the RTL-SDR into the guest over vsock or TCP.
     Tap {
         /// Firecracker vsock UDS path, without the port suffix. The guest dials
         /// out to host port `--port`, so Firecracker connects to
         /// `<uds-path>_<port>`, which is what this command listens on.
-        #[arg(long)]
-        uds_path: String,
+        #[arg(long, conflicts_with = "tcp_listen", required_unless_present = "tcp_listen")]
+        uds_path: Option<String>,
 
-        /// Host vsock port the guest dials out to.
+        /// TCP address to listen on for in-cluster (Kubernetes) mode, e.g. `0.0.0.0:5000`.
+        #[arg(long, conflicts_with = "uds_path", required_unless_present = "uds_path")]
+        tcp_listen: Option<String>,
+
+        /// Host vsock port the guest dials out to (used with `--uds-path`).
         #[arg(long, default_value_t = 5000)]
         port: u32,
 
@@ -50,6 +54,12 @@ enum Command {
         /// Enable bias-tee power for an active antenna.
         #[arg(long)]
         bias_tee: bool,
+
+        /// Exit non-zero if opening or streaming from the USB dongle fails.
+        /// Useful in Kubernetes so kubelet restarts the pod and re-allocates
+        /// the device node after a USB replug.
+        #[arg(long)]
+        exit_on_usb_error: bool,
     },
 
     /// Log all decoded positions from the guest to a SQLite database.
@@ -102,11 +112,20 @@ fn main() -> anyhow::Result<()> {
 
         Command::Tap {
             uds_path,
+            tcp_listen,
             port,
             device,
             gain,
             bias_tee,
-        } => tap::run(&uds_path, port, device, gain, bias_tee),
+            exit_on_usb_error,
+        } => {
+            let target = match (uds_path, tcp_listen) {
+                (Some(uds_path), None) => tap::ListenTarget::VsockUds { uds_path, port },
+                (None, Some(addr)) => tap::ListenTarget::Tcp(addr),
+                _ => unreachable!("clap enforces exactly one of --uds-path or --tcp-listen"),
+            };
+            tap::run(target, device, gain, bias_tee, exit_on_usb_error)
+        }
 
         Command::Proxy {
             uds_path,
