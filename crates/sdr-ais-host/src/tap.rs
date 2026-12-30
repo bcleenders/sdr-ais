@@ -6,12 +6,24 @@
 //! there is no input from the guest — or from the air — that it interprets.
 
 use std::io::Write;
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use rs_rtl::rtlsdr::{DeviceId, RtlSdr};
+
+/// Where the tap accepts a downstream decoder connection.
+pub enum ListenTarget {
+    VsockUds { uds_path: String, port: u32 },
+    Tcp(String),
+}
+
+enum SessionEnd {
+    ClientDisconnected,
+    UsbEnded,
+}
 
 /// AIS occupies 161.975 MHz (channel A) and 162.025 MHz (channel B); tuning
 /// midway lets one capture cover both.
@@ -25,39 +37,81 @@ const AIS_SAMPLE_RATE: u32 = 288_000;
 const DEFAULT_GAIN_TENTH_DB: i32 = 496;
 
 pub fn run(
-    uds_path: &str,
-    port: u32,
+    target: ListenTarget,
     device: usize,
     gain: Option<f64>,
     bias_tee: bool,
+    exit_on_usb_error: bool,
 ) -> Result<()> {
-    // Firecracker connects to `<uds_path>_<port>` when the guest dials out to
-    // host vsock port `<port>`. That suffixed path is ours to own.
-    let socket_path = format!("{uds_path}_{port}");
-    let listener = bind_listener(&socket_path)?;
+    match target {
+        ListenTarget::VsockUds { uds_path, port } => {
+            // Firecracker connects to `<uds_path>_<port>` when the guest dials out to
+            // host vsock port `<port>`. That suffixed path is ours to own.
+            let socket_path = format!("{uds_path}_{port}");
+            let listener = bind_listener(&socket_path)?;
+            eprintln!("tap: waiting for guest on {socket_path}");
 
-    eprintln!("tap: waiting for guest on {socket_path}");
-
-    // Accept one guest at a time. There is exactly one VM, and serialising
-    // means the dongle is only ever streaming when someone is listening.
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("tap: accept failed: {e}");
-                continue;
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("tap: accept failed: {e}");
+                        continue;
+                    }
+                };
+                handle_session(stream, device, gain, bias_tee, exit_on_usb_error)?;
             }
-        };
+        }
+        ListenTarget::Tcp(addr) => {
+            let listener =
+                TcpListener::bind(&addr).with_context(|| format!("binding TCP {addr}"))?;
+            eprintln!("tap: waiting for decoder on tcp://{addr}");
 
-        eprintln!("tap: guest connected");
-        if let Err(e) = serve_one(stream, device, gain, bias_tee) {
-            eprintln!("tap: session ended: {e:#}");
-        } else {
-            eprintln!("tap: guest disconnected");
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("tap: accept failed: {e}");
+                        continue;
+                    }
+                };
+                let _ = stream.set_nodelay(true);
+                handle_session(stream, device, gain, bias_tee, exit_on_usb_error)?;
+            }
         }
     }
 
     Ok(())
+}
+
+fn handle_session<W: Write>(
+    stream: W,
+    device: usize,
+    gain: Option<f64>,
+    bias_tee: bool,
+    exit_on_usb_error: bool,
+) -> Result<()> {
+    eprintln!("tap: guest connected");
+    match serve_one(stream, device, gain, bias_tee) {
+        Ok(SessionEnd::ClientDisconnected) => {
+            eprintln!("tap: guest disconnected");
+            Ok(())
+        }
+        Ok(SessionEnd::UsbEnded) => {
+            eprintln!("tap: USB stream ended");
+            if exit_on_usb_error {
+                bail!("USB stream ended");
+            }
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("tap: session ended: {e:#}");
+            if exit_on_usb_error {
+                return Err(e);
+            }
+            Ok(())
+        }
+    }
 }
 
 fn bind_listener(socket_path: &str) -> Result<UnixListener> {
@@ -87,12 +141,12 @@ fn bind_listener(socket_path: &str) -> Result<UnixListener> {
 ///
 /// The device is opened per session rather than once at startup so that
 /// replugging the dongle recovers without restarting the tap.
-fn serve_one(
-    mut stream: UnixStream,
+fn serve_one<W: Write>(
+    mut stream: W,
     device: usize,
     gain: Option<f64>,
     bias_tee: bool,
-) -> Result<()> {
+) -> Result<SessionEnd> {
     let mut sdr = RtlSdr::open(DeviceId::Index(device))
         .with_context(|| format!("opening RTL-SDR index {device}"))?;
 
@@ -118,10 +172,12 @@ fn serve_one(
     );
 
     let mut last_dropped = 0u64;
+    let mut end = SessionEnd::UsbEnded;
 
     while let Some(chunk) = handle.recv() {
         if stream.write_all(&chunk).is_err() {
             // Guest went away. Normal on VM shutdown.
+            end = SessionEnd::ClientDisconnected;
             break;
         }
 
@@ -139,5 +195,5 @@ fn serve_one(
         let _ = sdr.set_bias_t(false);
     }
 
-    Ok(())
+    Ok(end)
 }
