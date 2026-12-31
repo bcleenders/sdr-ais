@@ -20,7 +20,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: tap
-          image: azha.tail36e7a.ts.net:5000/sdr-ais-host:c567bef@sha256:b797e569b8e9c38609be083d32bc941f87aebd70ce3e9524cc0c1df2fe530c66
+          image: azha.tail36e7a.ts.net:5000/sdr-ais-host:aeb9e7f@sha256:a26ecdc4b35a30f9d7357e8e88b8e809d96bb5d4f481a57fb29d924f40c35d7b
           args:
             - tap
             - --tcp-listen

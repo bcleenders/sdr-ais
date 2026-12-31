@@ -23,7 +23,7 @@ spec:
         runAsGroup: 65534
       containers:
         - name: decoder
-          image: azha.tail36e7a.ts.net:5000/sdr-ais-guest:c567bef@sha256:566bdc327e816c1a923708f653dde0c4bed52858b347a4ac10432e4c20d1870c
+          image: azha.tail36e7a.ts.net:5000/sdr-ais-guest:aeb9e7f@sha256:fbfd741176e53690007562955cce8b0207f5a7a5b2c153a4cb55cd033192b66a
           envFrom:
             - configMapRef:
                 name: sdr-ais-config
