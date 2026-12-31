@@ -298,6 +298,20 @@ impl VesselTable {
             .collect()
     }
 
+    /// Vessels not heard for longer than this are considered gone. AIS rules
+    /// require the slowest transmitters (Class A anchored, Class B at or below
+    /// 2 knots) to report at least every 3 minutes; 5 minutes leaves room for
+    /// a missed transmission without holding on to departed vessels.
+    pub const STALE_AFTER_SECS: i64 = 5 * 60;
+
+    /// Drop vessels whose last report is older than `STALE_AFTER_SECS`, so
+    /// endpoints and metrics do not keep reporting vessels that left range.
+    pub fn prune_stale(&mut self, now: DateTime<Utc>) {
+        let cutoff = now - chrono::Duration::seconds(Self::STALE_AFTER_SECS);
+        self.vessels
+            .retain(|_, (pos, _)| heard_at(pos).is_some_and(|t| t >= cutoff));
+    }
+
     pub fn len(&self) -> usize {
         self.vessels.len()
     }
@@ -305,6 +319,14 @@ impl VesselTable {
     pub fn is_empty(&self) -> bool {
         self.vessels.is_empty()
     }
+}
+
+/// When a report was heard, from the UTC timestamp the decoder stamps on it.
+/// Unparseable timestamps count as never heard, so they are pruned as stale.
+fn heard_at(pos: &PositionData) -> Option<DateTime<Utc>> {
+    chrono::NaiveDateTime::parse_from_str(&pos.timestamp, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .map(|naive| DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc))
 }
 
 /// Reported speed in knots, if the vessel actually reported one. AIS encodes
@@ -441,6 +463,30 @@ mod tests {
         assert!(out.contains("sdr_ais_vessel_speed_knots{mmsi=\"2\"} 8.2"));
         // Vessels without a usable speed get no speed series.
         assert!(!out.contains("mmsi=\"3\""));
+    }
+
+    #[test]
+    fn prune_stale_drops_vessels_no_longer_heard() {
+        let mut table = VesselTable::new();
+        // Heard "now" (2026-12-30 12:00:00).
+        table.insert(position(1, Some(0.0), Some("Moored")));
+        // Heard 5m01s ago: stale.
+        let mut old = position(2, Some(8.2), Some("UnderWayUsingEngine"));
+        old.timestamp = "2026-12-30 11:54:59".to_string();
+        table.insert(old);
+        // Heard exactly 5m ago: still within the cutoff.
+        let mut edge = position(3, Some(4.0), None);
+        edge.timestamp = "2026-12-30 11:55:00".to_string();
+        table.insert(edge);
+
+        let now = heard_at(&position(0, None, None)).unwrap();
+        table.prune_stale(now);
+
+        let out = render_metrics(&table);
+        assert!(out.contains("mmsi=\"1\""));
+        assert!(!out.contains("mmsi=\"2\""));
+        assert!(out.contains("mmsi=\"3\""));
+        assert!(out.contains("sdr_ais_tracked_vessels{status=\"moored\"} 1"));
     }
 
     #[test]

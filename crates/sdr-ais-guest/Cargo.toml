@@ -8,6 +8,7 @@ edition.workspace = true
 
 [dependencies]
 ais-core.workspace = true
+chrono.workspace = true
 rs162.workspace = true
 desperado.workspace = true
 

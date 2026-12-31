@@ -61,6 +61,13 @@ impl AppState {
             table.insert(pos);
         }
     }
+
+    /// Run `f` on the vessel table after dropping vessels that went stale.
+    fn inspect_vessels<T>(&self, f: impl FnOnce(&VesselTable) -> T) -> Option<T> {
+        let mut table = self.vessels.lock().ok()?;
+        table.prune_stale(chrono::Utc::now());
+        Some(f(&table))
+    }
 }
 
 pub fn router(state: AppState) -> Router {
@@ -116,9 +123,9 @@ async fn healthz() -> &'static str {
 }
 
 async fn vessels_handler(State(state): State<AppState>) -> Response {
-    let snapshot: Vec<PositionData> = match state.vessels.lock() {
-        Ok(table) => table.snapshot(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let snapshot: Vec<PositionData> = match state.inspect_vessels(|table| table.snapshot()) {
+        Some(snapshot) => snapshot,
+        None => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     axum::Json(snapshot).into_response()
 }
@@ -127,9 +134,9 @@ async fn vessels_handler(State(state): State<AppState>) -> Response {
 /// VictoriaMetrics every 30 s. Like `/v1/vessels` it stays cluster-only: the
 /// Funnel-mounted Ingress routes `/ws` alone.
 async fn metrics_handler(State(state): State<AppState>) -> Response {
-    let body = match state.vessels.lock() {
-        Ok(table) => render_metrics(&table),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let body = match state.inspect_vessels(render_metrics) {
+        Some(body) => body,
+        None => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     (
         [(
@@ -180,7 +187,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
 
     // Prime the client with current state so the map renders immediately
     // instead of staying blank until each ship next transmits.
-    let snapshot = state.vessels.lock().ok().map(|t| t.snapshot());
+    let snapshot = state.inspect_vessels(|table| table.snapshot());
     if let Some(snapshot) = snapshot {
         for pos in snapshot {
             if let Ok(json) = serde_json::to_string(&pos) {
