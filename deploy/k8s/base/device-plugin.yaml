@@ -26,6 +26,7 @@ spec:
         - name: generic-device-plugin
           # 0.3.0 (multi-arch index: linux/amd64, linux/arm64, linux/arm)
           image: squat/generic-device-plugin:0.3.0@sha256:6c3365006b4319e95ee76fd3bf0fab3230262843d4b6643575533b407756c598
+          terminationMessagePath: /tmp/termination-log
           args:
             - --domain=usb
             - --device
@@ -54,10 +55,13 @@ spec:
               mountPath: /var/lib/kubelet/device-plugins
             - name: dev
               mountPath: /dev
+              readOnly: true
       volumes:
         - name: device-plugin
           hostPath:
             path: /var/lib/kubelet/device-plugins
+            type: Directory
         - name: dev
           hostPath:
             path: /dev
+            type: Directory
